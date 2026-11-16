@@ -1,4 +1,4 @@
-__version__ = "5.22"
+__version__ = "5.23"
 
 # Console encoding must be set before anything prints: the suite emits
 # non-ASCII physics notation, which aborts print() on a cp1252 Windows
@@ -540,10 +540,12 @@ def run_measurement_buffered(transistor_mode=False):
         instrument.timeout = timeout_value
 
         # Instrument initialization
+        channel_cmd = "smua" if channel == "Channel A" else "smub"
         if not transistor_mode:
             instrument.write("*RST")
+            # *RST restores offmode NORMAL: the idle SMU would hold 0 V across the cell.
+            synapse_engine.isolate_unused_channels(instrument, {channel_cmd})
         instrument.write("*CLS")
-        channel_cmd = "smua" if channel == "Channel A" else "smub"
 
         # Configure source and measurement
         instrument.write(f"{channel_cmd}.source.func = {channel_cmd}.OUTPUT_DCVOLTS")
@@ -649,13 +651,14 @@ def run_measurement_buffered(transistor_mode=False):
         # Synchronise the ADC to mains, as every synapse path does. Without
         # this a JV-only session integrates against whatever line frequency the
         # node happens to hold, so NPLC does not reject mains pickup (H16).
-        instrument.write(
-            f"localnode.linefreq = {int(synapse_engine.DEFAULT_LINE_FREQ_HZ)}"
-        )
+        # The GUI setting wins; Auto adopts the instrument's detected mains.
+        line_freq = synapse_engine.resolve_line_freq(
+            instrument, {"line_freq_hz": get_line_freq_hz()})
+        instrument.write(f"localnode.linefreq = {int(line_freq)}")
 
         # Perform measurement
         all_currents = []
-        measurement_delay = nplc * (1/60)
+        measurement_delay = nplc / line_freq
         for cycle in range(hysteresis_cycles_value):
             for voltage in full_cycle_voltages:
                 instrument.write(f"{channel_cmd}.source.levelv = {voltage}")

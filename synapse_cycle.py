@@ -89,6 +89,7 @@ def cycle_sequence(instrument, train_a_config, train_b_config, n_cycles,
         channels_used.update({train_b_config['write_ch'], train_b_config['read_ch']})
 
     synapse_engine._apply_wire_modes(instrument, train_a_config, list(channels_used))
+    synapse_engine.isolate_unused_channels(instrument, channels_used)
 
     # Record instrument voltage ceiling in each train config so the cycle LUA
     # generator picks native source.rangev values (40 V vs 200 V family differ).

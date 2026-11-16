@@ -107,6 +107,24 @@ def resolve_line_freq(instrument, params):
     return freq
 
 
+def isolate_unused_channels(instrument, used_channels):
+    """Switch every SMU the run does not use OFF in high-impedance off-mode.
+
+    With the default offmode NORMAL (which `*RST` restores), an OFF channel is
+    not disconnected: it holds 0 V behind a 1 mA off-limit (RM 2-77). If that
+    channel is wired to the same device, it sinks current in parallel with the
+    active channel and reads as a shunt (field report 2026-11-13: dark J-V on a
+    CdTe cell with both SMUs connected). OUTPUT_HIGH_Z opens the output relay.
+    The `if smub` guard keeps single-channel models (2601/2611/2635) working.
+    """
+    for ch in ('smua', 'smub'):
+        if ch not in used_channels:
+            instrument.write(
+                f"if {ch} then {ch}.source.offmode = {ch}.OUTPUT_HIGH_Z "
+                f"{ch}.source.output = {ch}.OUTPUT_OFF end"
+            )
+
+
 def _apply_wire_modes(instrument, params, channels):
     """
     Apply the per-SMU sense mode to each channel in `channels`.
@@ -4874,6 +4892,7 @@ def measure_retention(instrument, read_ch, params):
 
     # Configure sense mode if specified
     _apply_wire_modes(instrument, params, [read_ch])
+    isolate_unused_channels(instrument, {read_ch})
 
     # Synchronise ADC to mains for normal-mode rejection of line-frequency
     # pickup, adopting the instrument's auto-detected frequency unless the

@@ -412,3 +412,22 @@ def test_the_jv_cleanup_cannot_raise_nameerror():
     assert "'channel_cmd' in locals()" in finally_block, (
         "the cleanup still assumes channel_cmd is bound"
     )
+
+
+# --- Idle SMU isolation (field report 2026-11-13) ----------------------------
+
+
+def test_the_jv_sweep_isolates_the_idle_channel_after_reset():
+    """*RST restores offmode NORMAL, so the idle SMU held 0 V across the cell
+    and a dark J-V with both channels wired read as a shunt."""
+    source = inspect.getsource(ka.run_measurement_buffered)
+    rst = source.index('instrument.write("*RST")')
+    assert "isolate_unused_channels(instrument, {channel_cmd})" in source[rst:rst + 300]
+
+
+def test_the_jv_sweep_follows_the_mains_setting():
+    """The J-V sweep forced DEFAULT_LINE_FREQ_HZ instead of the GUI setting /
+    the instrument's detected mains, unlike every synapse path."""
+    source = inspect.getsource(ka.run_measurement_buffered)
+    assert "DEFAULT_LINE_FREQ_HZ" not in source
+    assert "resolve_line_freq" in source

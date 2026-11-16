@@ -322,3 +322,22 @@ def test_srdp_deduplicates_frequencies_beyond_the_ceiling(monkeypatch):
     assert [s['requested_hz'] for s in res['skipped_frequencies']] == [200, 400, 400]
     assert res['execution_path'] == ['lua'] * 3 and len(res['timing']) == 3
     assert sim.state['localnode']['linefreq'] == 50.0
+
+
+def test_isolate_unused_channels_opens_the_idle_smu():
+    sim = tsp_sim.SimulatedKeithley()
+    sim.state['smub.source']['output'] = 'OUTPUT_ON'
+    se.isolate_unused_channels(sim, {'smua'})
+    assert sim.state['smub.source']['offmode'] == 'OUTPUT_HIGH_Z'
+    assert sim.state['smub.source']['output'] == 'OUTPUT_OFF'
+    assert sim.state['smua.source']['offmode'] == 'OUTPUT_NORMAL'   # active untouched
+    assert not sim.errors
+
+
+def test_single_channel_cycle_isolates_the_other_smu():
+    """With offmode NORMAL the unused SMU holds 0 V; wired to the same cell it
+    shunts the single-channel train (field report 2026-11-13)."""
+    sim = tsp_sim.SimulatedKeithley()
+    sc.cycle_sequence(sim, _train(), None, 1, 100, 100)
+    assert sim.state['smub.source']['offmode'] == 'OUTPUT_HIGH_Z'
+    assert sim.state['smua.source']['offmode'] == 'OUTPUT_NORMAL'

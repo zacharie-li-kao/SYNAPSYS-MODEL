@@ -528,3 +528,12 @@ def test_an_unverifiable_period_is_never_reported_as_delivered():
     se.execute_lua_script_fast(sim, script.replace(se.LUA_TIMING_TOKEN, "SYN_NOTIMING"),
                                "smub", 2, expected_time_s=0.1, timing_out=out, n_is_exact=True)
     assert out["period_delivered"] is False and out["period_verified"] is False
+
+
+def test_retention_isolates_the_other_smu():
+    sim = tsp_sim.SimulatedKeithley(G0=2e-6)
+    se.measure_retention(sim, "smub", {
+        "read_voltage": 0.1, "retention_times_s": [1],
+        "compliance_A": 1e-6, "nplc": 0.1})
+    assert sim.state["smua.source"]["offmode"] == "OUTPUT_HIGH_Z"
+    assert sim.state["smub.source"]["offmode"] == "OUTPUT_NORMAL"
