@@ -1,4 +1,4 @@
-__version__ = "5.23"
+__version__ = "5.24"
 
 # Console encoding must be set before anything prints: the suite emits
 # non-ASCII physics notation, which aborts print() on a cp1252 Windows
@@ -352,6 +352,8 @@ def _execution_summary(results, host_timed_by_design=False):
                     + (f" ({delivered})." if delivered else " (the engine gave no figure)."))
         if d.get('settle_warning'):
             problems.append(f"Settling warning: {d['settle_warning']}")
+        if d.get('range_note'):
+            problems.append(f"Source range: {d['range_note']}")
     if 'standard' in paths and not host_timed_by_design:
         problems.append(
             "Ran on the standard (PC-timed) path, not on the instrument (LUA): "

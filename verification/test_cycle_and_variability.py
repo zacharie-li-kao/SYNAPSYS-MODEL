@@ -231,13 +231,28 @@ def test_the_averaging_ceiling_is_the_hardware_limit():
 # --- H11: shared channels with incompatible settings -----------------------
 
 
-def test_two_trains_sharing_a_channel_with_different_ranges_is_refused():
-    """H11 — channel config is emitted once, so the second train's ranges,
-    compliance and filter were silently discarded. Train A at 1.0 V then
-    Train B at 15 V on the same SMU left B clipping at the 2 V range with no
-    error anywhere."""
-    train_a = _train(stim_level=1.0)
-    train_b = _train(stim_level=15.0)     # same channel, very different range
+def test_two_trains_sharing_a_channel_get_the_wider_source_range():
+    """H11 — channel config is emitted once, so Train A at 1.0 V then Train B
+    at 15 V on the same SMU left B clipping at the 2 V range with no error.
+    The shared channel now takes the range that contains both trains, and the
+    train sourced on a range wider than its own is flagged."""
+    train_a = _train(stim_level=1.0, max_voltage=40.0)
+    train_b = _train(stim_level=15.0, max_voltage=40.0)
+    script, bmap = se.generate_cycle_lua_script(train_a, train_b, n_cycles=2,
+                                                inter_train_delay_ms=0,
+                                                inter_cycle_delay_ms=0)
+    wide = se._get_fixed_voltage_range(15.0, 40.0)
+    assert script.count("smua.source.rangev") == 1
+    assert f"smua.source.rangev = {wide}" in script
+    assert bmap['train_a']['range_note'] and "smua" in bmap['train_a']['range_note']
+    assert bmap['train_b']['range_note'] is None
+
+
+def test_two_trains_sharing_a_channel_with_different_compliance_is_refused():
+    """The compliance cannot be widened without changing the protection of
+    the device, so a mismatch is still refused rather than silently merged."""
+    train_a = _train(compliance_A=1e-3)
+    train_b = _train(compliance_A=1e-2)
 
     with pytest.raises(ValueError, match="share SMU channel"):
         se.generate_cycle_lua_script(train_a, train_b, n_cycles=2,

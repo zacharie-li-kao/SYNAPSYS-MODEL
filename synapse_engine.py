@@ -1380,6 +1380,35 @@ def generate_cycle_lua_script(train_a_config, train_b_config, n_cycles,
 
     a_lp = train_lua_params(train_a_config, "Train A")
     b_lp = train_lua_params(train_b_config, "Train B") if train_b_config else None
+    a_lp['range_note'] = None
+    if b_lp:
+        b_lp['range_note'] = None
+
+        # A voltage-source channel shared by both trains is configured once, so it
+        # takes the wider of the two source ranges: the larger range contains both
+        # trains' levels and nothing re-ranges mid-run. Refusing it made a 0.05 V
+        # read with a 0 V relaxation train impossible after any write above 0.1 V
+        # (field report 2026-11-20). The narrower train loses source accuracy on
+        # the wider range, so it is flagged, never silent.
+        def v_slots(cfg, lp):
+            if cfg['topology'] == 'single':
+                return {cfg['write_ch']: [(lp, 'write_v_range', cfg['read_voltage'])]}
+            slots = {cfg['read_ch']: [(lp, 'read_v_range', cfg['read_voltage'])]}
+            if lp['write_v_range'] is not None:
+                slots.setdefault(cfg['write_ch'], []).append(
+                    (lp, 'write_v_range', cfg['stim_level']))
+            return slots
+        a_slots, b_slots = v_slots(train_a_config, a_lp), v_slots(train_b_config, b_lp)
+        for ch in set(a_slots) & set(b_slots):
+            slots = a_slots[ch] + b_slots[ch]
+            widest = max(lp[key] for lp, key, _ in slots)
+            for lp, key, level in slots:
+                if lp[key] != widest:
+                    lp['range_note'] = (
+                        f"{ch} is shared with the other train and is configured once, so "
+                        f"{level:g} V is sourced on the {widest:g} V range instead of "
+                        f"{lp[key]:g} V (coarser source accuracy on this level).")
+                    lp[key] = widest
 
     # --- Buffer map ---
     a_read = train_a_config['read_ch']
@@ -1414,6 +1443,7 @@ def generate_cycle_lua_script(train_a_config, train_b_config, n_cycles,
             'min_period_ms': lp['min_period_ms'],
             'drift_threshold_ms': lp['drift_threshold_ms'],
             'read_settle_warning': lp['read_settle_warning'],
+            'range_note': lp['range_note'],
         }
 
     buffer_map = {'train_a': plan(train_a_config, a_lp, pts_a_per_cycle)}
@@ -1710,6 +1740,8 @@ def generate_cycle_lua_script(train_a_config, train_b_config, n_cycles,
                   f"latency). Instrument will run as fast as possible.")
         if lp['read_settle_warning']:
             print(f"⚠️  {label}: {lp['read_settle_warning']}")
+        if lp['range_note']:
+            print(f"⚠️  {label}: {lp['range_note']}")
 
     return lua_script, buffer_map
 
@@ -1978,6 +2010,7 @@ def _analyse_cycle_timing(result, buffer_map, lua_stats):
         # `settle_warning`, and `period_delivered` True / False / None
         # (None = could not be verified, never assumed True).
         rec['settle_warning'] = info['read_settle_warning']
+        rec['range_note'] = info.get('range_note')
         if 'instrument_overruns' in rec and rec.get('status') == 'ok':
             rec['period_delivered'] = (rec['instrument_overruns'] == 0
                                        and rec['n_intervals_exceeding_threshold'] == 0)

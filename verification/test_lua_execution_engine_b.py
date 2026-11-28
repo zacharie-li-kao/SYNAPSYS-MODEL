@@ -128,11 +128,28 @@ def test_single_channel_read_line_returns_to_zero_between_pulses():
 
 # --- range handling ----------------------------------------------------------
 
-def test_swapped_role_trains_with_incompatible_ranges_are_rejected():
+def test_low_read_with_a_zero_volt_relaxation_train_runs():
+    # Field report 2026-11-20: single SMU, write 0.3 V, read 0.05 V, train B at
+    # 0 V was refused (source.rangev 1.0 vs 0.1). It must run, on one range.
+    sim = tsp_sim.SimulatedKeithley()
+    a = _train(stim_level=0.3, read_voltage=0.05)
+    b = _train(stim_level=0.0, read_voltage=0.05)
+    result, bmap = _run(sim, a, b, n_cycles=2)
+    ranges = {float(v) for (_, n, k, v) in sim.log if n == 'smua.source' and k == 'rangev'}
+    assert ranges == {se._get_fixed_voltage_range(0.3, se.get_max_voltage(sim))}, ranges
+    assert bmap['train_b']['range_note'] and bmap['train_a']['range_note'] is None
+    assert result['timing']['train_b']['range_note'] == bmap['train_b']['range_note']
+
+
+def test_swapped_role_trains_share_the_wider_range():
+    # smub reads 0.1 V in A and writes -1 V in B: configured once on the range
+    # that holds -1 V, so B never writes into the 0.1 V read range.
     a = _train(topology='dual', write_ch='smua', read_ch='smub', stim_level=1.0)
     b = _train(topology='dual', write_ch='smub', read_ch='smua', stim_level=-1.0)
-    with pytest.raises(ValueError, match="share SMU channel"):
-        se.generate_cycle_lua_script(a, b, 1)
+    script, bmap = se.generate_cycle_lua_script(a, b, 1)
+    wide = se._get_fixed_voltage_range(1.0, 200.0)
+    assert f"smub.source.rangev = {wide}" in script and f"smua.source.rangev = {wide}" in script
+    assert bmap['train_a']['range_note'] and bmap['train_b']['range_note']
     # Control: compatible swapped roles (stimulus fits the read range) are fine.
     a = _train(topology='dual', write_ch='smua', read_ch='smub', stim_level=0.1)
     b = _train(topology='dual', write_ch='smub', read_ch='smua', stim_level=-0.1)
