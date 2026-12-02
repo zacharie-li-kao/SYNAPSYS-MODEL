@@ -109,10 +109,35 @@ def test_the_minimum_period_estimate_is_a_tight_lower_bound():
 
 
 def test_cycle_averaging_is_the_shared_rule_at_60_hz():
-    cfg = _train(read_width_ms=50, nplc=0.01, line_freq_hz=60.0)
+    cfg = _train(read_width_ms=50, nplc=0.01, line_freq_hz=60.0, measure_avg=4)
     nplc, avg = se.derive_measurement_averaging(cfg)
+    assert (nplc, avg) == (0.01, 4)
     script, _ = se.generate_cycle_lua_script(cfg, None, 1)
     assert f"smua.measure.filter.count = {avg}" in script and f"smua.measure.nplc = {nplc}" in script
+
+
+# --- NPLC is a speed setting (field report 2026-12-02) -----------------------
+
+def test_lower_nplc_never_means_more_readings():
+    # The read window used to be filled with integrations, so NPLC 0.001 gave
+    # 100 averaged readings and a slower read than NPLC 1.
+    for nplc in (1.0, 0.1, 0.01, 0.001):
+        p = dict(nplc=nplc, read_width_ms=50, line_freq_hz=50.0, measure_avg_user=0)
+        assert se.derive_measurement_averaging(p) == (nplc, 1)
+    p = dict(nplc=0.01, read_width_ms=50, line_freq_hz=50.0, measure_avg_user=8)
+    assert se.derive_measurement_averaging(p) == (0.01, 8)
+
+
+def test_an_nplc_longer_than_the_read_is_refused_not_shortened():
+    # NPLC 1 is 20 ms at 50 Hz: it was silently cut to 0.1 to fit a 2 ms read.
+    with pytest.raises(ValueError, match="does not fit"):
+        se.derive_measurement_averaging(
+            dict(nplc=1.0, read_width_ms=2, line_freq_hz=50.0, measure_avg_user=0))
+    with pytest.raises(ValueError, match="does not fit"):
+        se.derive_measurement_averaging(
+            dict(nplc=0.1, read_width_ms=2, line_freq_hz=50.0, measure_avg_user=2))
+    with pytest.raises(ValueError, match="1 to 100"):
+        se.derive_measurement_averaging(dict(nplc=0.01, measure_avg_user=500))
 
 
 # --- single-channel read disturb --------------------------------------------

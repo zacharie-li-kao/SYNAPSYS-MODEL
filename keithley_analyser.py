@@ -1,4 +1,4 @@
-__version__ = "5.25"
+__version__ = "5.26"
 
 # Console encoding must be set before anything prints: the suite emits
 # non-ASCII physics notation, which aborts print() on a cp1252 Windows
@@ -3702,7 +3702,7 @@ _read_width_label = ctk.CTkLabel(synapse_common_params_frame, text="Read Pulse W
 read_width_entry = ctk.CTkEntry(synapse_common_params_frame)
 read_width_entry.insert(0, "50")
 
-_samples_per_pulse_label = ctk.CTkLabel(synapse_common_params_frame, text="Samples per Pulse (0 = auto):")
+_samples_per_pulse_label = ctk.CTkLabel(synapse_common_params_frame, text="Samples per Pulse (0 = one reading):")
 samples_per_pulse_entry = ctk.CTkEntry(synapse_common_params_frame)
 samples_per_pulse_entry.insert(0, "0")
 

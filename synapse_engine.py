@@ -386,41 +386,51 @@ def derive_measurement_averaging(params):
     """Resolve (nplc, measure_avg) for a pulse-read measurement.
 
     Single source of truth, shared by the LUA generator and the standard
-    execution path so that both measure the same way. `read_width_ms` defines
-    the total measurement window; one ADC integration lasts nplc / line_freq
-    (nplc * 20 ms at 50 Hz, nplc * 16.67 ms at 60 Hz), and NPLC must fit inside
-    the window.
+    execution path so that both measure the same way. The NPLC is used as
+    entered: one ADC integration lasts nplc / line_freq (nplc * 20 ms at 50 Hz).
+    The number of hardware-averaged readings is the user's Samples per Pulse
+    (`measure_avg_user`, 0 = one reading), or `measure_avg` for callers that
+    set it directly; it is never inflated to fill the read window.
+
+    Filling `read_width_ms` with as many integrations as fitted made a lower
+    NPLC give MORE readings, each with its own conversion overhead, so the read
+    got slower as the NPLC went down (field report 2026-12-02); and an NPLC
+    longer than the window was silently cut to fit it. `read_width_ms` is now
+    the window the integrations must fit in: a request that does not fit is
+    refused, never shortened.
 
     Returns:
         (nplc, measure_avg) — the integration time per reading and the number of
         hardware-averaged readings per pulse.
+
+    Raises:
+        ValueError: the readings do not fit in `read_width_ms`, or the averaging
+        count exceeds the 2600-series filter limit.
     """
     nplc = params.get('nplc', 1.0)
     read_width_ms = params.get('read_width_ms', None)
     NPLC_PERIOD_MS = 1000.0 / _line_freq_hz(params)
 
-    user_override = params.get('measure_avg_user')
-    if user_override is not None and int(user_override) > 0:
-        # User explicitly specified a sample count. Respect it, clamped.
-        measure_avg = max(1, min(int(user_override), FILTER_COUNT_MAX))
-        if read_width_ms is not None and read_width_ms > 0:
-            max_nplc_for_width = read_width_ms / NPLC_PERIOD_MS
-            if nplc > max_nplc_for_width:
-                nplc = max(MIN_NPLC, max_nplc_for_width)
-    elif read_width_ms is not None and read_width_ms > 0:
-        max_nplc_for_width = read_width_ms / NPLC_PERIOD_MS
-        if nplc > max_nplc_for_width:
-            nplc = max(MIN_NPLC, max_nplc_for_width)
-        # Fit as many integrations as possible within the read width for averaging.
-        # FP-tolerant floor: nudge by 1e-6 so exact integer ratios (e.g.
-        # 10 ms / NPLC=0.01) don't lose a cycle to 1000/line_freq imprecision.
-        measure_avg = max(1, int(read_width_ms / (nplc * NPLC_PERIOD_MS) + 1e-6))
-        if measure_avg > FILTER_COUNT_MAX:
-            print(f"ℹ️  Hardware averaging clamped from {measure_avg} to "
-                  f"{FILTER_COUNT_MAX} (2600-series filter.count limit)")
-            measure_avg = FILTER_COUNT_MAX
+    user_count = params.get('measure_avg_user')
+    if user_count is not None and int(user_count) > 0:
+        measure_avg = int(user_count)
+    elif user_count is not None:
+        measure_avg = 1
     else:
-        measure_avg = max(1, min(int(params.get('measure_avg', 1)), FILTER_COUNT_MAX))
+        measure_avg = int(params.get('measure_avg', 1))
+    if not 1 <= measure_avg <= FILTER_COUNT_MAX:
+        raise ValueError(f"Samples per Pulse = {measure_avg}: the 2600-series filter "
+                         f"averages 1 to {FILTER_COUNT_MAX} readings.")
+
+    if read_width_ms is not None and read_width_ms > 0:
+        need_ms = nplc * NPLC_PERIOD_MS * measure_avg
+        if need_ms > read_width_ms * (1 + 1e-9):
+            raise ValueError(
+                f"The read does not fit in the Read Pulse Width: {measure_avg} reading(s) "
+                f"at NPLC {nplc:g} take {need_ms:.3g} ms ({NPLC_PERIOD_MS:.3g} ms per NPLC "
+                f"at {_line_freq_hz(params):g} Hz) against {read_width_ms:g} ms. Lower the "
+                f"NPLC to {read_width_ms / (NPLC_PERIOD_MS * measure_avg):.3g} or less, "
+                f"reduce Samples per Pulse, or widen the read.")
 
     return nplc, measure_avg
 
@@ -3052,11 +3062,8 @@ def pulse_read_sequence(instrument, stim_ch, read_ch, params):
         # threshold so a 0.3 ms read pulse alerts at ~0.15 ms drift instead
         # of waiting for a blanket 0.5 ms.
         NPLC_PERIOD_MS_LOCAL = 1000.0 / _line_freq_hz(params)
-        rw_ms_local = params.get('read_width_ms')
-        meas_event_ms = (
-            rw_ms_local if (rw_ms_local and rw_ms_local > 0)
-            else nplc * NPLC_PERIOD_MS_LOCAL
-        )
+        _nplc_eff, _avg_eff = derive_measurement_averaging(params)
+        meas_event_ms = _nplc_eff * NPLC_PERIOD_MS_LOCAL * _avg_eff
         candidate_events = [
             params.get('stim_width_ms', 0),
             params.get('read_delay_ms', 0),
@@ -5021,14 +5028,8 @@ def simulate_srdp(base_params, freq_list_hz):
     
     # Calculate minimum period based on actual parameters
     NPLC_PERIOD_MS = 1000.0 / _line_freq_hz(base_params)
-    nplc = base_params.get('nplc', 1.0)
-    read_width_ms = base_params.get('read_width_ms', None)
-    if read_width_ms is not None and read_width_ms > 0:
-        actual_nplc = min(nplc, read_width_ms / NPLC_PERIOD_MS)
-        actual_nplc = max(0.001, actual_nplc)
-        meas_time_ms = actual_nplc * NPLC_PERIOD_MS
-    else:
-        meas_time_ms = nplc * NPLC_PERIOD_MS
+    _nplc_eff, _avg_eff = derive_measurement_averaging(base_params)
+    meas_time_ms = _nplc_eff * NPLC_PERIOD_MS * _avg_eff
     min_period = base_params['stim_width_ms'] + base_params['read_delay_ms'] + meas_time_ms + 0.5
     max_freq = 1000.0 / min_period
 
