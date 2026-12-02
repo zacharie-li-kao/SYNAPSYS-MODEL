@@ -113,3 +113,12 @@ def test_drain_discards_a_stale_completion_token():
     sim.out_queue.extend([f"{se.LUA_TIMING_TOKEN} overruns=0", se.LUA_DONE_TOKEN])
     drained = se._drain_output(sim)
     assert len(drained) == 2 and sim.out_queue == []
+    assert sim.errors == []
+
+
+def test_drain_never_reads_an_empty_queue():
+    # Field report 2026-12-02: reading until timeout made the 2600 show
+    # "-420 Query UNTERMINATED" on the front panel before every LUA run.
+    sim = tsp_sim.SimulatedKeithley()
+    assert se._drain_output(sim) == []
+    assert sim.errors == [] and sim.out_queue == []

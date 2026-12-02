@@ -54,6 +54,10 @@ class FakeKeithley:
 
     def write(self, command):
         self.writes.append(command)
+        # A literal print('...') reaches the output queue, as on the instrument.
+        m = re.fullmatch(r"\s*print\('([^']*)'\)\s*", command)
+        if m:
+            self._read_queue.append(m.group(1))
 
     def read(self):
         if self._read_queue:

@@ -1,4 +1,4 @@
-__version__ = "5.24"
+__version__ = "5.25"
 
 # Console encoding must be set before anything prints: the suite emits
 # non-ASCII physics notation, which aborts print() on a cp1252 Windows

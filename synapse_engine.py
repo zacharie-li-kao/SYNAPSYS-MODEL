@@ -350,19 +350,22 @@ def _drain_output(instrument, max_lines=1000):
 
     A completion token left over from an earlier run otherwise ends the next
     _wait_lua_complete immediately and drops that run's timing report.
+
+    The queue is read up to a marker printed for the purpose, never until a
+    timeout: a read with nothing queued logs -420 Query UNTERMINATED on the
+    2600 (field report 2026-12-02).
     """
-    old = instrument.timeout
-    instrument.timeout = 100
+    marker = f"SYN_DRAIN_{time.monotonic_ns()}"
+    instrument.write(f"print('{marker}')")
     drained = []
-    try:
-        for _ in range(max_lines):
-            try:
-                line = instrument.read()
-            except Exception:
-                break
-            drained.append(line)
-    finally:
-        instrument.timeout = old
+    for _ in range(max_lines):
+        line = instrument.read()
+        if line.strip() == marker:
+            break
+        drained.append(line)
+    else:
+        raise RuntimeError(f"Output queue drain did not reach its marker within "
+                           f"{max_lines} lines; the instrument output is not in a known state.")
     if drained:
         print(f"  [LUA] discarded {len(drained)} stale output line(s) before upload: "
               f"{[l.strip() for l in drained[:3]]}")

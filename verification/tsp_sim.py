@@ -456,6 +456,8 @@ class SimulatedKeithley:
     def read(self):
         if self.out_queue:
             return self.out_queue.pop(0)
+        # Addressed to talk with an empty output queue, the 2600 logs -420.
+        self.errors.append("-420 Query UNTERMINATED")
         raise TimeoutError("VISA timeout (simulated): nothing to read")
 
     def query(self, cmd):
