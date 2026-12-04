@@ -6,6 +6,12 @@ __version__ = "5.28"
 from console_io import enable_utf8_console
 enable_utf8_console()
 
+# Display-language layer (SYNAPSYS_LANG=ja): must run before customtkinter, tkinter
+# dialogs and matplotlib are used, so the wrappers are in place for every widget.
+# A strict no-op for English.
+import ui_i18n
+ui_i18n.install()
+
 import customtkinter as ctk
 from tkinter import messagebox
 import matplotlib.pyplot as plt
