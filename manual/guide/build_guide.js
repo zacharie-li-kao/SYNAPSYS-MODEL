@@ -6,7 +6,7 @@ const path = require("path");
 const pptxgen = require("pptxgenjs");
 
 const HERE = __dirname;
-const VERSION = "5.27";
+const VERSION = "5.28";
 
 const COL = {
   ink: "1B1F24", muted: "5B6670", line: "C9D1D6", tint: "EEF3F4", white: "FFFFFF",

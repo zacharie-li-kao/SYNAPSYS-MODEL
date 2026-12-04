@@ -8,7 +8,7 @@ module.exports = {
     lang: "en-GB", sz: { deck: 40, notes: 13.5, formula: 21, howTo: 13 },
     deckTitle: "Timing a synapse measurement in SYNAPSYS",
     deckSub: "How to choose the pulse width, the delays, the period, the NPLC and the number of samples",
-    deckFoot: "Characterisation module, version 5.27 · Basic, SRDP and STDP modes",
+    deckFoot: "Characterisation module, version 5.28 · Basic, SRDP and STDP modes",
     footer: "SYNAPSYS · timing guide",
     s2: {
       title: "One period of a pulse-read measurement",
@@ -125,7 +125,7 @@ module.exports = {
     lang: "ja-JP", sz: { deck: 34, notes: 12.5, formula: 18, howTo: 12 },
     deckTitle: "SYNAPSYSにおけるシナプス測定のタイミング設計",
     deckSub: "パルス幅・遅延・周期・NPLC・サンプル数の決め方",
-    deckFoot: "キャラクタリゼーションモジュール バージョン5.27 · Basic、SRDP、STDPモード",
+    deckFoot: "キャラクタリゼーションモジュール バージョン5.28 · Basic、SRDP、STDPモード",
     footer: "SYNAPSYS · タイミングガイド",
     s2: {
       title: "パルス・リード測定の1周期",
