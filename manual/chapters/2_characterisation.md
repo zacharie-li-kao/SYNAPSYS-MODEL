@@ -18,7 +18,7 @@ The Basic sub-mode applies a train of identical pulses and reads the conductance
 
 ![The message at the end of a run.](figures/char_success.png)
 
-Visual (Self-Powered) is for devices that produce a photocurrent without bias. The LED is driven with Light Pulse Voltage during Light Pulse Width every Light Pulse Period, and the current is read at 0 V during the pulse, between Start Delay and End Margin (Figure {char_visual}). A Light Pulse Voltage above 2.5 V has to be confirmed before the run starts. The checkbox Continuous I(t) Mode records the current continuously at every Sample Interval, whereas the default gives one value per pulse. The plot gives the photocurrent at each pulse. A Visual run cannot be selected for a suite, since a photocurrent is not a conductance.
+Visual (Self-Powered) is for devices that produce a photocurrent without bias. The LED is driven with Light Pulse Voltage during Light Pulse Width every Light Pulse Period, and the current is read at 0 V during the pulse, between Start Delay and End Margin (Figure {char_visual}). The Readings per Pulse, each lasting NPLC / line frequency, must fit between Start Delay and the end of the pulse minus End Margin, and a configuration that does not fit is refused. In continuous mode one ADC sample must likewise fit within the Sample Interval. A Light Pulse Voltage above 2.5 V has to be confirmed before the run starts. The checkbox Continuous I(t) Mode records the current continuously at every Sample Interval, whereas the default gives one value per pulse. The plot gives the photocurrent at each pulse. A Visual run cannot be selected for a suite, since a photocurrent is not a conductance.
 
 ![A Visual run. The photocurrent increases pulse after pulse.](figures/char_visual.png)
 

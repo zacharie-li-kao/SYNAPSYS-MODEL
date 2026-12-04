@@ -932,7 +932,8 @@ def check_srdp_range(freq_start_hz: float, freq_end_hz: float, n_points: int) ->
 
 
 def check_visual_window(pulse_width_ms: float, start_delay_ms: float,
-                        end_margin_ms: float, nplc: float, line_freq_hz: float) -> None:
+                        end_margin_ms: float, nplc: float, line_freq_hz: float,
+                        readings: int = 1) -> None:
     """The ADC integration must complete inside the light pulse.
 
     Optical dose is intensity x pulse width only if the whole integration
@@ -944,10 +945,10 @@ def check_visual_window(pulse_width_ms: float, start_delay_ms: float,
         raise ValueError(
             f"Invalid measurement window: pulse width ({pulse_width_ms:g} ms) must "
             f"exceed start delay ({start_delay_ms:g} ms) + end margin ({end_margin_ms:g} ms).")
-    integration = nplc * 1000.0 / line_freq_hz
-    if integration > window:
+    integration = nplc * 1000.0 / line_freq_hz * readings
+    if integration > window * (1 + 1e-9):
         raise ValueError(
-            f"One ADC integration ({integration:.2f} ms at NPLC={nplc:g}, "
+            f"{readings} ADC reading(s) ({integration:.2f} ms at NPLC={nplc:g}, "
             f"{line_freq_hz:g} Hz) does not fit the measurement window "
             f"({window:.2f} ms = pulse width {pulse_width_ms:g} - start delay "
             f"{start_delay_ms:g} - end margin {end_margin_ms:g}).\n"

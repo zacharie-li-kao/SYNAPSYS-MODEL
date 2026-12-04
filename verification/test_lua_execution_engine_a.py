@@ -46,7 +46,7 @@ def _params(**overrides):
 def _visual(**overrides):
     p = {
         "light_pulse_voltage": 3.0, "pulse_width_ms": 20.0, "pulse_period_ms": 100.0,
-        "n_pulses": 4, "compliance_A": 1e-3, "nplc": 0.1,
+        "n_pulses": 4, "compliance_A": 1e-3, "nplc": 0.01,
         "measure_start_delay_ms": 5.0, "measure_end_margin_ms": 5.0,
         "readings_per_pulse": 1, "sample_interval_ms": 1.0,
     }
@@ -208,7 +208,7 @@ def test_visual_cleanup_leaves_nothing_live():
     for continuous in (False, True):
         sim = tsp_sim.SimulatedKeithley()
         se.visual_synapse_sequence(sim, "smua", "smub",
-                                   _visual(readings_per_pulse=3, nplc=0.1),
+                                   _visual(readings_per_pulse=3),
                                    continuous_mode=continuous)
         _assert_quiescent(sim)
 
@@ -291,22 +291,44 @@ def test_continuous_pulses_have_the_requested_width_and_period(width, period):
         assert results["timing"]["instrument_report"]["overruns"] == 0
 
 
-def test_continuous_samples_on_the_requested_interval_and_flags_an_oversize_adc():
+def test_continuous_samples_on_the_requested_interval_and_refuses_an_oversize_adc():
     sim = tsp_sim.SimulatedKeithley()
     ok = se.visual_synapse_sequence(
         sim, "smua", "smub", _visual(nplc=0.01, sample_interval_ms=1.0), continuous_mode=True)
     t = ok["time_s"]
     spacing = sorted((b - a) * 1e3 for a, b in zip(t, t[1:]))
     assert spacing[len(spacing) // 2] == pytest.approx(1.0, abs=0.01)
-    assert ok["timing"]["sample_warning"] is None
     assert ok["timing"]["period_delivered"] is True
 
-    slow = se.visual_synapse_sequence(
-        tsp_sim.SimulatedKeithley(), "smua", "smub",
-        _visual(nplc=0.1, sample_interval_ms=1.0), continuous_mode=True)
-    assert slow["timing"]["sample_warning"] and "longer" in slow["timing"]["sample_warning"]
-    assert slow["timing"]["period_delivered"] is False
-    assert slow["timing"]["delivered_period_ms_median"] > 1.0
+    # Previously warned and ran with a stretched spacing; now refused before anything is sent.
+    slow_sim = tsp_sim.SimulatedKeithley()
+    with pytest.raises(ValueError, match="does not fit"):
+        se.visual_synapse_sequence(slow_sim, "smua", "smub",
+                                   _visual(nplc=0.1, sample_interval_ms=1.0), continuous_mode=True)
+    assert slow_sim.measurements == []
+
+
+# --- visual per-pulse readings obey the same rule as pulse-read --------------------------
+
+
+def test_visual_readings_that_do_not_fit_the_window_are_refused():
+    """Window 48 ms, 20 ms integrations: three readings used to be cut to two, silently."""
+    cfg = dict(nplc=1.0, pulse_width_ms=50.0, measure_start_delay_ms=1.0,
+               measure_end_margin_ms=1.0)
+    with pytest.raises(ValueError, match="does not fit") as e:
+        se.generate_visual_synapse_lua_script("smua", "smub", _visual(readings_per_pulse=3, **cfg))
+    assert "start delay" in str(e.value) and "end margin" in str(e.value)
+    se.generate_visual_synapse_lua_script("smua", "smub", _visual(readings_per_pulse=2, **cfg))
+
+
+def test_visual_fitting_configuration_runs_with_exactly_the_requested_count():
+    cfg = _visual(nplc=1.0, readings_per_pulse=2, pulse_width_ms=50.0, pulse_period_ms=200.0,
+                  measure_start_delay_ms=1.0, measure_end_margin_ms=1.0)
+    script = se.generate_visual_synapse_lua_script("smua", "smub", cfg)
+    assert "smub.measure.filter.count = 2" in script and "smub.measure.nplc = 1.0" in script
+    sim = tsp_sim.SimulatedKeithley()
+    results = se.visual_synapse_sequence(sim, "smua", "smub", cfg)
+    assert sim.errors == [] and len(results["Jsc_A"]) == 4
 
 
 def test_continuous_buffer_bound_is_not_exceeded():

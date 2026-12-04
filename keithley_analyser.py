@@ -1,4 +1,4 @@
-__version__ = "5.27"
+__version__ = "5.28"
 
 # Console encoding must be set before anything prints: the suite emits
 # non-ASCII physics notation, which aborts print() on a cp1252 Windows
@@ -2234,7 +2234,10 @@ def run_visual_synapse_mode():
             if not continuous_mode:
                 assembly_helpers.check_visual_window(
                     pulse_width, measure_start_delay, measure_end_margin,
-                    params["nplc"], line_freq_hz)
+                    params["nplc"], line_freq_hz, readings_per_pulse)
+            else:
+                # One sample must fit the Sample Interval (engine rule, checked here first).
+                synapse_engine.visual_continuous_plan(dict(params, line_freq_hz=line_freq_hz))
 
         # Run measurement or simulation
         if simulate_var.get():
@@ -4322,7 +4325,7 @@ visual_continuous_check.pack(anchor="w", padx=10, pady=5)
 ctk.CTkLabel(synapse_visual_frame, text="Sample Interval (ms):").pack(anchor="w", padx=10)
 visual_sample_interval_entry = ctk.CTkEntry(synapse_visual_frame)
 visual_sample_interval_entry.pack(fill="x", padx=10, pady=5)
-visual_sample_interval_entry.insert(0, "1")
+visual_sample_interval_entry.insert(0, "20")  # one sample at the default NPLC 1 (20 ms at 50 Hz, 16.7 ms at 60 Hz) fits
 
 ctk.CTkLabel(synapse_visual_frame, text="─ Metadata ─", font=("Arial", 10, "bold")).pack(pady=(10, 5))
 

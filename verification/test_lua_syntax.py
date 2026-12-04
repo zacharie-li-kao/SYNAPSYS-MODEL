@@ -47,7 +47,7 @@ def _visual_params(**overrides):
         'pulse_period_ms': 200.0,
         'n_pulses': 10,
         'compliance_A': 1e-2,
-        'nplc': 0.1,
+        'nplc': 0.01,  # one sample must fit the default 1 ms continuous interval
         'measure_start_delay_ms': 5.0,
         'measure_end_margin_ms': 5.0,
         'readings_per_pulse': 3,

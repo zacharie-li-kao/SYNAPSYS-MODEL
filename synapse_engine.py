@@ -426,11 +426,11 @@ def derive_measurement_averaging(params):
         need_ms = nplc * NPLC_PERIOD_MS * measure_avg
         if need_ms > read_width_ms * (1 + 1e-9):
             raise ValueError(
-                f"The read does not fit in the Read Pulse Width: {measure_avg} reading(s) "
+                f"The read does not fit in the read window: {measure_avg} reading(s) "
                 f"at NPLC {nplc:g} take {need_ms:.3g} ms ({NPLC_PERIOD_MS:.3g} ms per NPLC "
                 f"at {_line_freq_hz(params):g} Hz) against {read_width_ms:g} ms. Lower the "
                 f"NPLC to {read_width_ms / (NPLC_PERIOD_MS * measure_avg):.3g} or less, "
-                f"reduce Samples per Pulse, or widen the read.")
+                f"reduce the number of samples, or widen the read window.")
 
     return nplc, measure_avg
 
@@ -789,29 +789,20 @@ def generate_visual_synapse_lua_script(stim_ch, read_ch, params):
     # optical dose equals intensity * pulse_width (the LED is held on for exactly
     # pulse_width in the loop below, regardless of how long the measurement
     # takes). One integration lasts nplc / line_freq; the repeat-average filter
-    # runs `readings_per_pulse` of them back-to-back. Clamp that count down to
-    # fit the window — keeping nplc (and thus mains rejection) untouched — and to
-    # the 2600-series filter.count hardware ceiling. Fail loudly when not even a
-    # single integration fits: that is a genuine configuration error, not
-    # something to silently paper over.
-    single_integration_ms = nplc * (1000.0 / line_freq_hz)
-    if single_integration_ms > measurement_window_ms:
+    # runs `readings_per_pulse` of them back-to-back. Same rule as the
+    # pulse-read modes: NPLC as entered, the count as requested, and a request
+    # that does not fit the window is refused, never shortened.
+    try:
+        nplc, readings_per_pulse = derive_measurement_averaging({
+            'nplc': nplc, 'line_freq_hz': line_freq_hz,
+            'measure_avg_user': readings_per_pulse,
+            'read_width_ms': measurement_window_ms})
+    except ValueError as e:
         raise ValueError(
-            f"One ADC integration ({single_integration_ms:.2f} ms at NPLC={nplc}, "
-            f"{int(line_freq_hz)} Hz) does not fit the measurement window "
-            f"({measurement_window_ms:.2f} ms = pulse_width {pulse_width_ms:g} ms "
+            f"{e}\nThe readings must fit the measurement window "
+            f"({measurement_window_ms:.2f} ms = pulse width {pulse_width_ms:g} ms "
             f"- start delay {measure_start_delay_ms:g} ms - end margin "
-            f"{measure_end_margin_ms:g} ms).\n"
-            f"Increase pulse width, lower NPLC, or shorten the start delay / end margin."
-        )
-    max_readings_for_window = int(measurement_window_ms / single_integration_ms + 1e-6)
-    readings_eff = max(1, min(readings_per_pulse, max_readings_for_window, FILTER_COUNT_MAX))
-    if readings_eff != readings_per_pulse:
-        print(f"ℹ️  Readings per pulse reduced from {readings_per_pulse} to {readings_eff} so "
-              f"the measurement ({readings_eff} x {single_integration_ms:.2f} ms) finishes "
-              f"within the {measurement_window_ms:.2f} ms window before the {pulse_width_ms:g} "
-              f"ms light pulse ends.")
-    readings_per_pulse = readings_eff
+            f"{measure_end_margin_ms:g} ms).") from e
 
     # Check buffer capacity
     KEITHLEY_MAX_BUFFER_SIZE = 50000
@@ -978,21 +969,19 @@ def visual_continuous_plan(params):
     span_ms = (n_pulses - 1) * pulse_period_ms + pulse_width_ms + tail_ms
     max_samples = int(span_ms / sample_interval_ms + 1e-9) + 1
 
-    sample_warning = None
     if sample_dur_ms > sample_interval_ms:
-        sample_warning = (
-            f"one ADC sample ({sample_dur_ms:.3g} ms = nplc {nplc:g} / "
-            f"{_line_freq_hz(params):g} Hz) is longer than the requested "
-            f"{sample_interval_ms:g} ms sample interval; samples are taken back to "
-            "back on the next free interval boundary, so the delivered spacing is "
-            "longer than requested. Lower NPLC or raise the sample interval.")
+        raise ValueError(
+            f"One ADC sample ({sample_dur_ms:.3g} ms = nplc {nplc:g} / "
+            f"{_line_freq_hz(params):g} Hz) does not fit the {sample_interval_ms:g} ms "
+            f"sample interval. Lower NPLC to {sample_interval_ms / (1000.0 / _line_freq_hz(params)):.3g} "
+            "or less, or raise the sample interval.")
     fixed_i_range = get_fixed_current_range(params['compliance_A'])
     # No settled reading is possible faster than the range settles (measure.delay = 0).
     settle_warning = check_read_settle(sample_interval_ms / 1000.0, fixed_i_range)
     return {
         'sample_dur_ms': sample_dur_ms, 'sample_interval_ms': sample_interval_ms,
         'tail_ms': tail_ms, 'max_samples': max_samples, 'nplc': nplc,
-        'fixed_i_range': fixed_i_range, 'sample_warning': sample_warning,
+        'fixed_i_range': fixed_i_range,
         'settle_warning': settle_warning,
     }
 
@@ -1017,7 +1006,8 @@ def generate_visual_continuous_lua_script(stim_ch, read_ch, params):
 
     Returns:
         LuaScript: LUA script; `.facts` holds `max_samples` (buffer-size upper
-        bound), `sample_warning` and `settle_warning`.
+        bound) and `settle_warning`. Raises when one ADC sample is longer
+        than the sample interval.
     """
 
     _check_channels(stim_ch, read_ch)
@@ -1043,9 +1033,8 @@ def generate_visual_continuous_lua_script(stim_ch, read_ch, params):
             f"Reduce pulse count or increase sample interval."
         )
 
-    for w in (plan['sample_warning'], plan['settle_warning']):
-        if w:
-            print(f"⚠️  {w}")
+    if plan['settle_warning']:
+        print(f"⚠️  {plan['settle_warning']}")
 
     fixed_i_range = plan['fixed_i_range']
     max_voltage = params.get('max_voltage', 200.0)
@@ -3589,7 +3578,6 @@ def visual_synapse_sequence(instrument, stim_ch, read_ch, params, continuous_mod
         results['timing'] = dict(timing_report)
         results['timing']['settle_warning'] = lua_script.facts['settle_warning']
         if continuous_mode:
-            results['timing']['sample_warning'] = lua_script.facts['sample_warning']
             results['timing']['sample_interval_ms'] = lua_script.facts['sample_interval_ms']
 
         # Display summary
