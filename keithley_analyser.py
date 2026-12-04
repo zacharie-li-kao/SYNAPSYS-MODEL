@@ -3746,7 +3746,7 @@ def _read_samples_per_pulse():
 
     Raises ValueError on anything that is not a non-negative integer.
 
-    0 is a LEGITIMATE value meaning "automatic averaging", so returning 0 on a
+    0 is a LEGITIMATE value meaning "one reading", so returning 0 on a
     parse failure — as this used to — made a typo indistinguishable from a
     deliberate choice: typing '1O' (letter O) for 10 silently selected auto,
     and neither the GUI nor the exported CSV recorded that anything had gone
@@ -3760,18 +3760,18 @@ def _read_samples_per_pulse():
     except ValueError:
         raise ValueError(
             f"Samples per Pulse: {raw!r} is not a number. Enter 0 for "
-            "automatic averaging, or a positive whole number of samples."
+            "one reading, or a positive whole number of samples."
         )
     if value != int(value):
         raise ValueError(
             f"Samples per Pulse: {raw!r} is not a whole number. Enter 0 for "
-            "automatic averaging, or a positive integer."
+            "one reading, or a positive integer."
         )
     value = int(value)
     if value < 0:
         raise ValueError(
-            f"Samples per Pulse: {value} is negative. Enter 0 for automatic "
-            "averaging, or a positive integer."
+            f"Samples per Pulse: {value} is negative. Enter 0 for one "
+            "reading, or a positive integer."
         )
     return value
 

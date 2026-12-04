@@ -3062,8 +3062,16 @@ def pulse_read_sequence(instrument, stim_ch, read_ch, params):
         # threshold so a 0.3 ms read pulse alerts at ~0.15 ms drift instead
         # of waiting for a blanket 0.5 ms.
         NPLC_PERIOD_MS_LOCAL = 1000.0 / _line_freq_hz(params)
-        _nplc_eff, _avg_eff = derive_measurement_averaging(params)
-        meas_event_ms = _nplc_eff * NPLC_PERIOD_MS_LOCAL * _avg_eff
+        # The read event is the Read Pulse Width, the window the read must land
+        # in, not the integration inside it: a 3 x 0.001 NPLC read (0.06 ms)
+        # pinned the tolerance to its 0.1 ms floor and flagged ordinary jitter
+        # that a 99-sample read in the same window passed (field report 2026-12-04).
+        rw_ms_local = params.get('read_width_ms')
+        if rw_ms_local and rw_ms_local > 0:
+            meas_event_ms = rw_ms_local
+        else:
+            _nplc_eff, _avg_eff = derive_measurement_averaging(params)
+            meas_event_ms = _nplc_eff * NPLC_PERIOD_MS_LOCAL * _avg_eff
         candidate_events = [
             params.get('stim_width_ms', 0),
             params.get('read_delay_ms', 0),

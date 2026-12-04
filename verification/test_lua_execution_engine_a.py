@@ -537,3 +537,15 @@ def test_retention_isolates_the_other_smu():
         "compliance_A": 1e-6, "nplc": 0.1})
     assert sim.state["smua.source"]["offmode"] == "OUTPUT_HIGH_Z"
     assert sim.state["smub.source"]["offmode"] == "OUTPUT_NORMAL"
+
+
+def test_drift_tolerance_follows_the_read_window_not_the_sample_count():
+    # Field report 2026-12-04: 3 x 0.001 NPLC in a 2 ms read got a 0.1 ms
+    # tolerance and flagged jitter that 99 samples in the same window passed.
+    def threshold(n):
+        p = _params(nplc=0.001, read_width_ms=2.0, measure_avg_user=n,
+                    stim_width_ms=1.0, read_delay_ms=1.0, read_settle_delay_ms=1.0,
+                    stim_period_ms=10.0, n_pulses=6, line_freq_hz=50.0)
+        r = se.pulse_read_sequence(tsp_sim.SimulatedKeithley(), "smua", "smub", p)
+        return r['timing']['threshold_ms']
+    assert threshold(3) == threshold(99) == 0.25
