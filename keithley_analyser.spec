@@ -10,7 +10,11 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['Cython'],
+    excludes=['Cython',
+              # Present in the global Python, unused by this GUI.
+              'pandas', 'torch', 'numba', 'pyarrow', 'IPython', 'ipykernel', 'jedi',
+              'pytest', 'PySide6', 'openpyxl', 'lxml', 'sqlalchemy', 'sympy', 'networkx',
+              'botocore', 'fsspec', 'paramiko', 'aiohttp', 'pythonnet', 'zmq'],
     noarchive=False,
     optimize=0,
 )
