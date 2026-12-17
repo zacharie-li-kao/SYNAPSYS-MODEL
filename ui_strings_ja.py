@@ -72,6 +72,10 @@ ENTRIES = {
     "Retention": "リテンション",
     "─ Channel Selection ─": "─ チャンネル選択 ─",
     "Stim Channel (LED):": "刺激チャンネル (LED)：",
+    "Stim Compliance (A):": "刺激コンプライアンス (A)：",
+    "Auto": "自動",
+    "Auto: 100 mA in the Visual modes, otherwise the\nglobal Compliance. For a light source in SRDP, STDP\nor Cycle, choose a value.":
+        "自動：光刺激モードでは 100 mA、それ以外は\n全体のコンプライアンス。SRDP・STDP・サイクルで\n光源を使う場合は値を選択してください。",
     "Read Channel (Device):": "読出チャンネル (素子)：",
     "Simulate (No Hardware)": "シミュレーション (装置なし)",
     "─ Common Parameters ─": "─ 共通パラメータ ─",

@@ -435,6 +435,19 @@ def derive_measurement_averaging(params):
     return nplc, measure_avg
 
 
+def stim_compliance(params):
+    """Current limit (A) of a voltage-driven stimulus channel.
+
+    Separate from `compliance_A`, which protects the device on the read channel
+    and fixes the read range: a light source on the stim channel needs mA where
+    the device is limited to nA. Without `stim_compliance_A`, both are the same.
+    """
+    limit = float(params.get('stim_compliance_A', params['compliance_A']))
+    if not np.isfinite(limit) or limit <= 0:
+        raise ValueError(f"stim_compliance_A must be a positive finite current, got {limit!r}")
+    return limit
+
+
 def get_fixed_current_range(compliance_A):
     """Smallest native 2600-series current range that contains the compliance.
 
@@ -637,7 +650,7 @@ local read_voltage = {read_voltage}
 {stim_ch}.source.func = {stim_ch}.OUTPUT_DCVOLTS
 {stim_ch}.source.levelv = 0
 {stim_ch}.source.rangev = {fixed_v_range}
-{stim_ch}.source.limiti = {compliance_A}"""
+{stim_ch}.source.limiti = {stim_compliance(params)}"""
     else:
         # The source range must contain the SOURCED current, not the compliance
         # (which limits the measured/sensed side).
@@ -870,7 +883,7 @@ local late_tol = {EDGE_LATE_TOL_S}
 {stim_ch}.source.func = {stim_ch}.OUTPUT_DCVOLTS
 {stim_ch}.source.levelv = 0
 {stim_ch}.source.rangev = {fixed_v_range}
-{stim_ch}.source.limiti = {compliance_A}
+{stim_ch}.source.limiti = {stim_compliance(params)}
 
 -- Both outputs ON once, at 0 V. The LED is pulsed by LEVEL changes only: with
 -- the default offmode NORMAL, OUTPUT_OFF holds 0 V at a 1 mA off-limit rather
@@ -1081,7 +1094,7 @@ local late_tol = {EDGE_LATE_TOL_S}
 {stim_ch}.source.func = {stim_ch}.OUTPUT_DCVOLTS
 {stim_ch}.source.levelv = 0
 {stim_ch}.source.rangev = {fixed_v_range}
-{stim_ch}.source.limiti = {compliance_A}
+{stim_ch}.source.limiti = {stim_compliance(params)}
 
 -- Both outputs ON once, at 0 V; the LED is pulsed by LEVEL changes only (see the
 -- note in the standard visual script on why OUTPUT_OFF is not toggled).
@@ -1515,13 +1528,13 @@ def generate_cycle_lua_script(train_a_config, train_b_config, n_cycles,
         read_req = {'measure.rangei': lp['fixed_i_range'], 'nplc': lp['nplc'],
                     'measure_avg': lp['measure_avg']}
 
-        def volts(rng):
+        def volts(rng, limit=cfg['compliance_A']):
             return {'source.func': 'DCVOLTS', 'source.rangev': rng,
-                    'source.limiti': cfg['compliance_A']}
+                    'source.limiti': limit}
         if cfg['topology'] == 'single':
             return {w: {**volts(lp['write_v_range']), **read_req}}
         if cfg.get('stim_drive_type', 'V') == 'V':
-            write_req = volts(lp['write_v_range'])
+            write_req = volts(lp['write_v_range'], stim_compliance(cfg))
         else:
             write_req = {'source.func': 'DCAMPS', 'source.rangei': lp['write_i_range'],
                          'source.limitv': lp['v_limit']}
@@ -1555,11 +1568,11 @@ def generate_cycle_lua_script(train_a_config, train_b_config, n_cycles,
             emitted.add((ch, group))
             lines.extend(group_lines)
 
-    def volts_group(ch, cfg, rng, level):
+    def volts_group(ch, limit, rng, level):
         return [f"{ch}.source.func = {ch}.OUTPUT_DCVOLTS",
                 f"{ch}.source.rangev = {rng}",
                 f"{ch}.source.levelv = {level}",
-                f"{ch}.source.limiti = {cfg['compliance_A']}"]
+                f"{ch}.source.limiti = {limit}"]
 
     def measure_group(ch, lp):
         # The ADC state is fixed completely here, once per read channel: delay
@@ -1572,19 +1585,19 @@ def generate_cycle_lua_script(train_a_config, train_b_config, n_cycles,
         wch, rch = cfg['write_ch'], cfg['read_ch']
         if cfg['topology'] == 'single':
             lines.append(f"-- {label} single-channel: {wch}")
-            emit_group(wch, 'volts', volts_group(wch, cfg, lp['write_v_range'], 0))
+            emit_group(wch, 'volts', volts_group(wch, cfg['compliance_A'], lp['write_v_range'], 0))
             emit_group(wch, 'measure', measure_group(wch, lp))
         else:
             lines.append(f"-- {label} write channel: {wch}, read channel: {rch}")
             if cfg.get('stim_drive_type', 'V') == 'V':
-                emit_group(wch, 'volts', volts_group(wch, cfg, lp['write_v_range'], 0))
+                emit_group(wch, 'volts', volts_group(wch, stim_compliance(cfg), lp['write_v_range'], 0))
             else:
                 emit_group(wch, 'amps', [
                     f"{wch}.source.func = {wch}.OUTPUT_DCAMPS",
                     f"{wch}.source.rangei = {lp['write_i_range']}",
                     f"{wch}.source.leveli = 0",
                     f"{wch}.source.limitv = {lp['v_limit']}"])
-            emit_group(rch, 'volts', volts_group(rch, cfg, lp['read_v_range'], cfg['read_voltage']))
+            emit_group(rch, 'volts', volts_group(rch, cfg['compliance_A'], lp['read_v_range'], cfg['read_voltage']))
             emit_group(rch, 'measure', measure_group(rch, lp))
 
     emit_channel_config(train_a_config, a_lp, "Train A")
@@ -2848,7 +2861,7 @@ def validate_float(entry_value, field_name):
 # Default confirmation thresholds, per drive type. These are NOT instrument
 # ceilings (those live in MODEL_CAPABILITIES) — they are the levels above which
 # a typical memristive test device is at risk and the user is asked to confirm.
-MAX_SAFE_STIM_VOLTAGE_V = 2.5
+MAX_SAFE_STIM_VOLTAGE_V = 5.0
 MAX_SAFE_STIM_CURRENT_A = 1e-3
 
 
@@ -2868,7 +2881,7 @@ def safety_check(stim_level, max_safe_voltage=MAX_SAFE_STIM_VOLTAGE_V,
         bool: True if safe to proceed, False if user cancels
 
     The drive type matters, and getting it wrong is a device-destroying bug.
-    This function used to compare every level against the 2.5 V threshold and
+    This function used to compare every level against a 2.5 V threshold and
     phrase the warning in volts REGARDLESS of drive type. In current-source
     mode the GUI's default stimulus level of 1.0 therefore meant one AMPERE,
     which passed a 2.5 "V" check unchallenged — and the global "Compliance (A)"
@@ -3207,7 +3220,7 @@ def pulse_read_sequence(instrument, stim_ch, read_ch, params):
         instrument.write(f"{stim_ch}.source.func = {stim_ch}.OUTPUT_DCVOLTS")
         instrument.write(f"{stim_ch}.source.levelv = 0")
         instrument.write(f"{stim_ch}.source.rangev = {_get_fixed_voltage_range(params['stim_level'], params['max_voltage'])}")
-        instrument.write(f"{stim_ch}.source.limiti = {params['compliance_A']}")
+        instrument.write(f"{stim_ch}.source.limiti = {stim_compliance(params)}")
     else:
         instrument.write(f"{stim_ch}.source.func = {stim_ch}.OUTPUT_DCAMPS")
         instrument.write(f"{stim_ch}.source.leveli = 0")
@@ -4332,7 +4345,7 @@ def generate_stdp_lua_script(stim_ch, read_ch, params, delta_t_ms):
         stim_config = f"""{stim_ch}.source.func = {stim_ch}.OUTPUT_DCVOLTS
 {stim_ch}.source.rangev = {stim_v_range}
 {stim_ch}.source.levelv = 0
-{stim_ch}.source.limiti = {compliance_A}"""
+{stim_ch}.source.limiti = {stim_compliance(params)}"""
     else:
         # A current spike: the range must contain |stim_level| and the
         # compliance is a voltage. Writing levelv here applied 1 mA as 1 mV.
@@ -4732,7 +4745,7 @@ def measure_stdp(instrument, stim_ch, read_ch, base_params, delta_t_list_ms):
             instrument.write(f"localnode.linefreq = {int(_line_freq_hz(base_params))}")
             if stim_attr == 'levelv':
                 instrument.write(f"{stim_ch}.source.func = {stim_ch}.OUTPUT_DCVOLTS")
-                instrument.write(f"{stim_ch}.source.limiti = {base_params['compliance_A']}")
+                instrument.write(f"{stim_ch}.source.limiti = {stim_compliance(base_params)}")
             else:
                 instrument.write(f"{stim_ch}.source.func = {stim_ch}.OUTPUT_DCAMPS")
                 instrument.write(f"{stim_ch}.source.rangei = "
