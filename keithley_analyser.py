@@ -1,4 +1,4 @@
-__version__ = "5.30"
+__version__ = "5.31"
 
 # Console encoding must be set before anything prints: the suite emits
 # non-ASCII physics notation, which aborts print() on a cp1252 Windows
@@ -6,10 +6,11 @@ __version__ = "5.30"
 from console_io import enable_utf8_console
 enable_utf8_console()
 
-# Display-language layer (SYNAPSYS_LANG=ja): must run before customtkinter, tkinter
+# Display-language layer (English / Japanese): must run before customtkinter, tkinter
 # dialogs and matplotlib are used, so the wrappers are in place for every widget.
-# A strict no-op for English.
 import ui_i18n
+if __name__ == "__main__":
+    ui_i18n.load_saved_language()
 ui_i18n.install()
 
 import customtkinter as ctk
@@ -3133,6 +3134,28 @@ main_container.pack(fill="both", expand=True, padx=10, pady=10)
 # Left panel for inputs
 left_panel = ctk.CTkScrollableFrame(main_container, width=350)
 left_panel.pack(side="left", fill="both", expand=False, padx=(0, 10))
+
+
+def _current_language():
+    return next(name for name, code in ui_i18n.LANGUAGES.items() if code == ui_i18n.LANG)
+
+
+def switch_language(choice):
+    """Switch the open window to the chosen language, keeping settings and data."""
+    figures = [f for f in (fig, getattr(graph_frame, "_semilog_fig", None)) if f is not None]
+    try:
+        ui_i18n.set_language(ui_i18n.LANGUAGES[choice], root, figures)
+    except RuntimeError as e:
+        messagebox.showerror("Error", _readable_error(e))
+        language_selector.set(_current_language())
+        return
+    ui_i18n.save_language()
+
+
+language_selector = ctk.CTkSegmentedButton(left_panel, values=list(ui_i18n.LANGUAGES),
+                                           command=switch_language)
+language_selector.pack(anchor="w", padx=10, pady=(5, 5))
+language_selector.set(_current_language())
 
 # Right panel for graphs and parameters
 right_panel = ctk.CTkFrame(main_container)

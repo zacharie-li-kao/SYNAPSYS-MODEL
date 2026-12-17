@@ -1,13 +1,14 @@
 """Display-language layer for the characterisation GUI (keithley_analyser.py).
 
-LANG comes from the environment variable SYNAPSYS_LANG ("en" default, "ja").
-`install()` is a strict no-op for "en": nothing is imported, patched or wrapped,
-so the English program is byte-for-byte the same program.
-
-For "ja" it patches the toolkits in place, BEFORE keithley_analyser creates any
+LANG comes from the environment variable SYNAPSYS_LANG ("en" default, "ja"). When
+the GUI runs as a program and the variable is unset, the language last used there
+applies (`load_saved_language`); importing the module never reads that file.
+`install()` patches the toolkits in place, BEFORE keithley_analyser creates any
 widget or binds `from tkinter import messagebox` / `asksaveasfilename`, so every
 text that reaches the screen is translated at the display boundary and the
-program logic never sees Japanese:
+program logic never sees Japanese. In English `tr` returns its argument. Each
+patched widget keeps its English source, so `set_language` can switch the open
+window in place:
 
 * CTk label/button/checkbox/radio/switch: `text=` in __init__ and configure().
 * CTkComboBox: the dropdown and entry SHOW Japanese, but get(), set(), cget('values'),
@@ -21,9 +22,8 @@ program logic never sees Japanese:
   wrapped functions, and late `from tkinter import messagebox` (gui_errors) sees
   the patched module object anyway.
 * matplotlib: Text.set_text (axis labels, titles, ax.text, annotate, legend
-  entries, tick labels) and Artist.set_label (label= on plot calls).
-* Fonts: matplotlib font.family and the CustomTkinter default family are set to
-  Japanese-capable Windows fonts.
+  entries, tick labels). Japanese glyphs come from a fallback font, so the
+  English look of the plots is unchanged.
 
 `tr(s)`: exact dictionary lookup, then ordered regex templates (EN f-string with
 `{}` for each substituted value -> JA with `{1}`, `{2}`...). Anything unmatched
@@ -37,6 +37,32 @@ import re
 LANG = os.environ.get("SYNAPSYS_LANG", "en").strip().lower() or "en"
 if LANG not in ("en", "ja"):
     raise ValueError(f"SYNAPSYS_LANG must be 'en' or 'ja', got {LANG!r}")
+
+LANGUAGES = {"English": "en", "日本語": "ja"}
+LANG_FILE = os.path.join(os.path.expanduser("~"), ".synapsys_language")
+
+
+def load_saved_language():
+    """Adopt the language saved by the last run, unless SYNAPSYS_LANG is set."""
+    global LANG
+    if "SYNAPSYS_LANG" in os.environ or not os.path.exists(LANG_FILE):
+        return
+    with open(LANG_FILE, encoding="utf-8", errors="replace") as fh:
+        saved = fh.read().strip()
+    if saved in LANGUAGES.values():
+        LANG = saved
+    else:
+        print(f"⚠️  Ignoring unknown language {saved!r} in {LANG_FILE}")
+
+
+def save_language():
+    """Remember the current language for the next start."""
+    try:
+        with open(LANG_FILE, "w", encoding="utf-8") as fh:
+            fh.write(LANG)
+    except OSError as e:
+        print(f"⚠️  Language choice not saved: {e}")
+
 
 REPORT = os.environ.get("SYNAPSYS_I18N_REPORT") == "1"
 REPORT_FILE = "i18n_missing.txt"
@@ -137,11 +163,10 @@ def tr(s):
 
 
 # --------------------------------------------------------------------------
-# Patching (ja only)
+# Patching
 # --------------------------------------------------------------------------
 
-JA_FONTS_MPL = ["Yu Gothic", "Meiryo", "MS Gothic", "DejaVu Sans"]
-JA_FONT_UI = "Yu Gothic UI"
+JA_FONTS_MPL = ["Yu Gothic", "Meiryo", "MS Gothic"]
 
 
 def _wrap_text_kw(cls, init=True, configure=True, key="text"):
@@ -151,6 +176,7 @@ def _wrap_text_kw(cls, init=True, configure=True, key="text"):
 
         def __init__(self, *a, **k):
             if isinstance(k.get(key), str):
+                self._i18n_text = k[key]
                 k[key] = tr(k[key])
             o_init(self, *a, **k)
         cls.__init__ = __init__
@@ -159,6 +185,7 @@ def _wrap_text_kw(cls, init=True, configure=True, key="text"):
 
         def configure_(self, *a, **k):
             if isinstance(k.get(key), str):
+                self._i18n_text = k[key]
                 k[key] = tr(k[key])
             return o_conf(self, *a, **k)
         cls.configure = configure_
@@ -166,20 +193,26 @@ def _wrap_text_kw(cls, init=True, configure=True, key="text"):
             cls.config = configure_
 
 
+_CTK_TEXT = ("CTkLabel", "CTkButton", "CTkCheckBox", "CTkRadioButton", "CTkSwitch")
+
+
 def _patch_ctk(ctk, tk):
-    for name in ("CTkLabel", "CTkButton", "CTkCheckBox", "CTkRadioButton", "CTkSwitch"):
+    for name in _CTK_TEXT:
         _wrap_text_kw(getattr(ctk, name))
 
-    o_insert = ctk.CTkTextbox.insert
+    o_insert, o_delete = ctk.CTkTextbox.insert, ctk.CTkTextbox.delete
 
     def insert(self, index, text, tags=None):
+        self.__dict__.setdefault("_i18n_log", []).append((index, text, tags))
         return o_insert(self, index, tr(text), tags)
-    ctk.CTkTextbox.insert = insert
+
+    def delete(self, index1, index2=None):
+        if index1 in ("0.0", "1.0") and index2 == "end":
+            self._i18n_log = []
+        return o_delete(self, index1, index2)
+    ctk.CTkTextbox.insert, ctk.CTkTextbox.delete = insert, delete
 
     _patch_combobox(ctk.CTkComboBox, tk)
-
-    # Default CustomTkinter font family: must carry kana/kanji.
-    ctk.ThemeManager.theme["CTkFont"]["family"] = JA_FONT_UI
 
 
 def _patch_combobox(cls, tk):
@@ -306,37 +339,80 @@ def _patch_tk(tk):
 
 def _patch_matplotlib():
     import matplotlib
-    import matplotlib.artist as artist
     import matplotlib.text as mtext
 
     o_set_text = mtext.Text.set_text
 
     def set_text(self, s):
+        # Drawing sets each text to itself; that must not replace the English source.
+        if s != getattr(self, "_text", None):
+            self._i18n_text = s
         return o_set_text(self, tr(s) if isinstance(s, str) else s)
     mtext.Text.set_text = set_text
 
-    o_set_label = artist.Artist.set_label
+    matplotlib.rcParams["font.family"] = ["DejaVu Sans"] + _ja_fonts()
 
-    def set_label(self, s):
-        return o_set_label(self, tr(s) if isinstance(s, str) else s)
-    artist.Artist.set_label = set_label
 
+def _ja_fonts():
     from matplotlib import font_manager
     have = {f.name for f in font_manager.fontManager.ttflist}
-    usable = [f for f in JA_FONTS_MPL if f in have]
-    if not any(f != "DejaVu Sans" for f in usable):
-        # No Japanese-capable font: every kana/kanji would render as an empty box.
-        raise RuntimeError(f"None of {JA_FONTS_MPL[:-1]} is installed; install a Japanese font "
-                           "(Yu Gothic, Meiryo or MS Gothic) to use the Japanese edition.")
-    matplotlib.rcParams["font.family"] = usable
+    return [f for f in JA_FONTS_MPL if f in have]
+
+
+def _require_ja_font():
+    if not _ja_fonts():
+        # Every kana/kanji would render as an empty box.
+        raise RuntimeError(f"None of {JA_FONTS_MPL} is installed; install a Japanese font "
+                           "(Yu Gothic, Meiryo or MS Gothic) to use the Japanese interface.")
+
+
+def _walk(widget):
+    yield widget
+    for child in widget.winfo_children():
+        yield from _walk(child)
+
+
+def set_language(lang, root, figures=()):
+    """Switch the open window to `lang`, in place: nothing is rebuilt, so every
+    setting, measurement and plot stays."""
+    global LANG
+    import customtkinter as ctk
+    from matplotlib.text import Text
+    if lang not in LANGUAGES.values():
+        raise ValueError(f"language must be one of {list(LANGUAGES.values())}, got {lang!r}")
+    if lang == "ja":
+        _require_ja_font()
+    widgets = list(_walk(root))
+    # English values and untouched logs, read BEFORE the language changes.
+    combos = [(w, w.get()) for w in widgets if isinstance(w, ctk.CTkComboBox) and w._i18n_en]
+    logs = [w for w in widgets if isinstance(w, ctk.CTkTextbox) and getattr(w, "_i18n_log", None)
+            and w.get("1.0", "end-1c") == "".join(tr(t) for _, t, _ in w._i18n_log)]
+    LANG = lang
+    text_classes = tuple(getattr(ctk, name) for name in _CTK_TEXT)
+    for w in widgets:
+        if isinstance(w, text_classes) and hasattr(w, "_i18n_text"):
+            w.configure(text=w._i18n_text)
+    for w, value in combos:
+        w.configure(values=w._i18n_en)
+        w.set(value)
+    for w in logs:
+        pieces = w._i18n_log
+        w.delete("1.0", "end")
+        for piece in pieces:
+            w.insert(*piece)
+    for fig in figures:
+        for t in fig.findobj(Text):
+            t.set_text(getattr(t, "_i18n_text", t.get_text()))
+        fig.canvas.draw_idle()
 
 
 def install():
-    """Install the translation layer. No-op for English and when already installed."""
+    """Install the translation layer (once)."""
     global _installed
-    if LANG != "ja" or _installed:
+    if _installed:
         return
-    _load()
+    if LANG == "ja":
+        _require_ja_font()
     import tkinter as tk
     import customtkinter as ctk
     _patch_tk(tk)

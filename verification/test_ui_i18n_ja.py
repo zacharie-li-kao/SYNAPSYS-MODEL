@@ -31,27 +31,18 @@ def _display_or_skip():
         pytest.skip("no display available for Tk")
 
 
-# --- a. English: install() changes nothing ------------------------------------
+# --- a. English: text passes through unchanged ---------------------------------
 
-def test_en_install_is_a_no_op():
+def test_en_text_is_unchanged():
+    _display_or_skip()
     p = _run("en", """
-        import customtkinter as ctk, tkinter as tk
-        from tkinter import messagebox, filedialog
-        import matplotlib.text, matplotlib.artist
-        def snap():
-            return (ctk.CTkLabel.__init__, ctk.CTkLabel.configure, ctk.CTkButton.__init__,
-                    ctk.CTkCheckBox.__init__, ctk.CTkComboBox.__init__, ctk.CTkComboBox.get,
-                    ctk.CTkComboBox.set, ctk.CTkTextbox.insert, messagebox.showinfo,
-                    messagebox.askyesno, filedialog.asksaveasfilename, tk.Label.__init__,
-                    tk.Misc._configure, tk.Wm.wm_title, matplotlib.text.Text.set_text,
-                    matplotlib.artist.Artist.set_label, ctk.ThemeManager.theme["CTkFont"]["family"])
-        before = snap()
-        import ui_i18n
-        assert ui_i18n.LANG == "en"
-        ui_i18n.install()
-        after = snap()
-        assert all(a is b or a == b for a, b in zip(before, after))
-        assert ui_i18n.tr("Run Measurement") == "Run Measurement"
+        import ui_i18n; ui_i18n.install()
+        import customtkinter as ctk
+        root = ctk.CTk()
+        assert ctk.CTkLabel(root, text="Run Measurement").cget("text") == "Run Measurement"
+        c = ctk.CTkComboBox(root, values=["Diode", "Synapse"])
+        assert c._entry.get() == c.get() == "Diode"
+        root.destroy()
         print("OK")
     """)
     assert p.returncode == 0 and "OK" in p.stdout, p.stderr[-800:]
@@ -111,7 +102,7 @@ def test_ja_dialogs_and_matplotlib_are_translated():
         assert ax.get_xlabel() == ui_i18n.tr("Voltage (V)") != "Voltage (V)"
         assert ax.get_title() == ui_i18n.tr("JV Curve") != "JV Curve"
         assert ax.get_legend().get_texts()[0].get_text() == ui_i18n.tr("JV Curve")
-        assert matplotlib.rcParams["font.family"][0] == "Yu Gothic"
+        assert "Yu Gothic" in matplotlib.rcParams["font.family"]
         print("OK")
     """)
     assert p.returncode == 0 and "OK" in p.stdout, p.stderr[-1500:]

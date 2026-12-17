@@ -223,6 +223,9 @@ passes one. Unseeded interactive behaviour is unchanged.
 ### keithley_analyser.py
 GUI instrument controller. Modes: Solar cell JV, Transistor, Synapse (Basic pulse-read, Visual/self-powered, SRDP, STDP, Cycling, Multi-device). Communicates via pyvisa (GPIB/RS-232/LAN). Generates on-instrument LUA scripts for fast acquisition on 2600-series. Safety-checks voltage (40V low-voltage models, 200V high-voltage). PV parameter extraction (Voc, Jsc, FF, PCE). Exports CSV data and JSON characterization suites via assembly_helpers.
 
+### ui_i18n.py / ui_strings_ja.py
+Display-language layer of the characterisation GUI (English / Japanese), one program. The selector switches the open window in place: each patched widget and plot text keeps its English source, and the logic only ever sees English. The choice is stored in `~/.synapsys_language`, read only when `keithley_analyser.py` runs as a script. Every new user-visible string needs an entry in `ui_strings_ja.py` (tested).
+
 ### synapse_engine.py
 Hardware measurement + simulation engine. Generates LUA scripts for pulse-read, visual synapse, STDP, and **cycle** sequences. Handles VISA communication, buffer management, error queue. Simulation models: exponential convergence for LTP/LTD, SRDP (log-frequency-dependent), STDP (Bi & Poo 1998 asymmetric exponential window). Metrics: PPF, delta_G, delta_G%.
 
