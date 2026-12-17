@@ -68,13 +68,17 @@ def test_invalid_stim_limit_is_refused(bad):
         se.stim_compliance(dict(BASE, stim_compliance_A=bad))
 
 
-def test_gui_auto_opens_the_limit_for_light_only(monkeypatch):
+def test_gui_default_does_not_follow_the_device_compliance(monkeypatch):
+    assert ka.get_compliance_value(ka.stim_compliance.get()) == pytest.approx(0.1)
+    seen = {}
     monkeypatch.setattr(ka.compliance, "get", lambda: "100nA")
-    monkeypatch.setattr(ka.stim_compliance, "get", lambda: "Auto")
-    assert ka.get_stim_compliance_value(light=True) == 0.1
-    assert ka.get_stim_compliance_value() == pytest.approx(1e-7)
-    monkeypatch.setattr(ka.stim_compliance, "get", lambda: "10mA")
-    assert ka.get_stim_compliance_value(light=True) == pytest.approx(1e-2)
+    monkeypatch.setattr(ka.synapse_mode_selection, "get", lambda: "Electrical")
+    monkeypatch.setattr(ka.simulate_var, "get", lambda: 1)
+    monkeypatch.setattr(se, "simulate_pulse_read", lambda p: seen.update(p) or 1 / 0)
+    monkeypatch.setattr(ka.messagebox, "showerror", lambda *a, **k: None)
+    ka.run_synapse_mode()
+    assert seen["stim_compliance_A"] == pytest.approx(0.1)
+    assert seen["compliance_A"] == pytest.approx(1e-7)
 
 
 def test_voltage_warning_starts_above_5_v(monkeypatch):

@@ -1,4 +1,4 @@
-__version__ = "5.29"
+__version__ = "5.30"
 
 # Console encoding must be set before anything prints: the suite emits
 # non-ASCII physics notation, which aborts print() on a cp1252 Windows
@@ -315,23 +315,6 @@ def get_compliance_value(compliance_str=None):
 
     except (ValueError, KeyError, IndexError):
         raise ValueError(f"Invalid compliance value: {compliance_str}")
-
-
-# Largest current limit the 2600 series accepts on every voltage range
-# (the 200 V range of the 261x/263x models stops at 100 mA).
-LIGHT_SOURCE_COMPLIANCE_A = 100e-3
-
-
-def get_stim_compliance_value(light=False):
-    """Current limit (A) of the stim channel.
-
-    Auto: a light source gets LIGHT_SOURCE_COMPLIANCE_A; any other stimulus may
-    be wired to the device, so it keeps the general (device) compliance.
-    """
-    choice = stim_compliance.get()
-    if choice == "Auto":
-        return LIGHT_SOURCE_COMPLIANCE_A if light else get_compliance_value()
-    return get_compliance_value(choice)
 
 
 # ==============================================================================
@@ -1231,7 +1214,7 @@ def run_srdp_characterization():
                 "read_settle_delay_ms": read_settle,
                 "read_width_ms": read_width,
                 "compliance_A": get_compliance_value(),
-                "stim_compliance_A": get_stim_compliance_value(),
+                "stim_compliance_A": get_compliance_value(stim_compliance.get()),
                 "nplc": nplc_val,
                 # H16: the documented line_freq_hz key, now actually supplied
                 # by the GUI instead of always falling back to 50 Hz.
@@ -1369,7 +1352,7 @@ def run_stdp_characterization():
                 "read_settle_delay_ms": validate_float(read_settle_delay_entry.get(), "Read Settle Delay", minimum=0, units="ms"),
                 "read_width_ms": validate_float(read_width_entry.get(), "Read Pulse Width", minimum=1e-6, units="ms", hint="Must be greater than zero."),
                 "compliance_A": get_compliance_value(),
-                "stim_compliance_A": get_stim_compliance_value(),
+                "stim_compliance_A": get_compliance_value(stim_compliance.get()),
                 "nplc": validate_float(nplc_entry.get(), "NPLC", minimum=0.001, maximum=25, units="power line cycles", hint="The 2600-series ADC accepts 0.001-25 NPLC; 1 NPLC = 20 ms at 50 Hz."),
                 # H16: the documented line_freq_hz key, now actually supplied
                 # by the GUI instead of always falling back to 50 Hz.
@@ -1466,7 +1449,7 @@ def _collect_train_config(topo_var, ch_var, write_ch_var, read_ch_var,
         "read_voltage": _read_voltage,
         "read_delay_ms": validate_float(read_delay_entry.get(), f"{label} Read Delay", minimum=0, units="ms"),
         "compliance_A": get_compliance_value(),
-        "stim_compliance_A": get_stim_compliance_value(),
+        "stim_compliance_A": get_compliance_value(stim_compliance.get()),
         "nplc": validate_float(nplc_entry.get(), "NPLC", minimum=0.001, maximum=25, units="power line cycles", hint="The 2600-series ADC accepts 0.001-25 NPLC; 1 NPLC = 20 ms at 50 Hz."),
         # H16: the documented line_freq_hz key, now actually supplied
         # by the GUI instead of always falling back to 50 Hz.
@@ -2132,8 +2115,7 @@ def run_synapse_mode():
             "read_settle_delay_ms": read_settle,
             "read_width_ms": validate_float(read_width_entry.get(), "Read Pulse Width", minimum=1e-6, units="ms", hint="Must be greater than zero."),
             "compliance_A": compliance_A,
-            "stim_compliance_A": get_stim_compliance_value(
-                light=synapse_mode_selection.get() == "Visual"),
+            "stim_compliance_A": get_compliance_value(stim_compliance.get()),
             "nplc": validate_float(nplc_entry.get(), "NPLC", minimum=0.001, maximum=25, units="power line cycles", hint="The 2600-series ADC accepts 0.001-25 NPLC; 1 NPLC = 20 ms at 50 Hz."),
             # H16: the documented line_freq_hz key, now actually supplied
             # by the GUI instead of always falling back to 50 Hz.
@@ -2243,7 +2225,7 @@ def run_visual_synapse_mode():
             "readings_per_pulse": readings_per_pulse,
             "sample_interval_ms": sample_interval,
             "compliance_A": compliance_A,
-            "stim_compliance_A": get_stim_compliance_value(light=True),
+            "stim_compliance_A": get_compliance_value(stim_compliance.get()),
             "nplc": validate_float(nplc_entry.get(), "NPLC", minimum=0.001, maximum=25, units="power line cycles", hint="The 2600-series ADC accepts 0.001-25 NPLC; 1 NPLC = 20 ms at 50 Hz."),
             # H16: the documented line_freq_hz key, now actually supplied
             # by the GUI instead of always falling back to 50 Hz.
@@ -3695,12 +3677,10 @@ stim_channel_var.pack(fill="x", padx=10, pady=5)
 stim_channel_var.set("smua")
 
 ctk.CTkLabel(synapse_channel_frame, text="Stim Compliance (A):").pack(anchor="w", padx=10)
-stim_compliance = ctk.CTkComboBox(synapse_channel_frame, values=["Auto", "100nA", "1µA", "10µA", "100µA", "1mA", "10mA", "100mA", "1A", "1.5A"])
+stim_compliance = ctk.CTkComboBox(synapse_channel_frame, values=["100nA", "1µA", "10µA", "100µA", "1mA", "10mA", "100mA", "1A", "1.5A"])
 stim_compliance.pack(fill="x", padx=10, pady=5)
-stim_compliance.set("Auto")
-ctk.CTkLabel(synapse_channel_frame,
-             text="Auto: 100 mA in the Visual modes, otherwise the\nglobal Compliance. For a light source in SRDP, STDP\nor Cycle, choose a value.",
-             font=("Arial", 9), justify="left").pack(anchor="w", padx=10)
+# 100 mA: the largest limit the 2600 series accepts on every voltage range.
+stim_compliance.set("100mA")
 
 ctk.CTkLabel(synapse_channel_frame, text="Read Channel (Device):").pack(anchor="w", padx=10)
 read_channel_var = ctk.CTkComboBox(synapse_channel_frame, values=["smua", "smub"])
